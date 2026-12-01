@@ -66,3 +66,25 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local settings and captured data
+.env
+data/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# IDE & OS metadata
+.vs/
+.vscode/
+Thumbs.db
+.DS_Store
+
+# Movella DOT / sensor exports
+*.csv
+*.mtb

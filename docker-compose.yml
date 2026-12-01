@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8000}:8000"
+    environment:
+      APP_HOST: 0.0.0.0
+      PORT: 8000
+      DATABASE_PATH: /app/data/captures.sqlite3
+    volumes:
+      - capture-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  capture-data:

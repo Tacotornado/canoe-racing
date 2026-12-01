@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#10171a">
+    <title>Session history - DOT Capture</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">SAVED RECORDINGS</p>
+          <h1>Session history</h1>
+        </div>
+        <a class="top-link" href="/">Back to capture</a>
+      </header>
+
+      <section class="card" aria-labelledby="history-filter-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SEARCH</p>
+            <h2 id="history-filter-title">Find completed sessions</h2>
+          </div>
+        </div>
+        <p class="helper">Filter by athlete, completion date, or both. Dates are compared in UTC; times are shown in your browser's local time.</p>
+        <form id="history-filter-form" class="history-filters">
+          <div>
+            <label for="history-athlete">Athlete</label>
+            <select id="history-athlete">
+              <option value="">All athletes</option>
+            </select>
+          </div>
+          <div>
+            <label for="history-from-date">From date (UTC)</label>
+            <input id="history-from-date" type="date">
+          </div>
+          <div>
+            <label for="history-to-date">To date (UTC)</label>
+            <input id="history-to-date" type="date">
+          </div>
+          <button id="history-search" class="button button-primary" type="submit">Search sessions</button>
+        </form>
+        <p id="history-status" class="status-line" aria-live="polite">Loading athlete list...</p>
+      </section>
+
+      <section id="history-results" class="history-results" aria-label="Matching sessions" aria-live="polite"></section>
+
+      <footer>
+        <a href="/">DOT Capture</a>
+        <span>Completed sessions are stored in the local database.</span>
+      </footer>
+    </main>
+    <script src="/history.js" defer></script>
+  </body>
+</html>

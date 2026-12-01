@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#10171a">
+    <title>DOT Capture</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">LIVE CAPTURE PROTOTYPE</p>
+          <h1>DOT Capture</h1>
+        </div>
+        <div class="topbar-actions">
+          <a class="top-link" href="/history.html">Session history</a>
+          <span class="prototype-tag">DOT / SIMULATION</span>
+        </div>
+      </header>
+
+      <section class="card athlete-card" aria-labelledby="athlete-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">ATHLETE</p>
+            <h2 id="athlete-title">Who are you?</h2>
+          </div>
+        </div>
+        <label for="athlete-select">Selected athlete</label>
+        <div class="athlete-row">
+          <select id="athlete-select" disabled>
+            <option value="">Loading athletes...</option>
+          </select>
+          <button id="show-add-athlete" class="button button-secondary" type="button" disabled>
+            Add athlete
+          </button>
+        </div>
+        <form id="add-athlete-form" class="athlete-form" hidden>
+          <label for="new-athlete-name">Athlete name</label>
+          <div class="athlete-row">
+            <input id="new-athlete-name" name="name" type="text" maxlength="80" autocomplete="name" required>
+            <button id="save-athlete" class="button button-primary" type="submit">Add and select</button>
+            <button id="cancel-add-athlete" class="button button-secondary" type="button">Cancel</button>
+          </div>
+        </form>
+        <p id="athlete-status" class="status-line" aria-live="polite">
+          Select an athlete or add a new name. This is a shared label, not a secure login.
+        </p>
+      </section>
+
+      <section class="notice" role="note">
+        <strong>Prototype: physical capture is not device-verified.</strong>
+        <span>The browser adapter follows Xsens DOT BLE Services Specification XD0506P, revision C. Firmware 3.0.0 supports v1/v2 sensors, but its byte-level BLE compatibility is unverified. Normal capture is blocked; a separate experimental probe is clearly labeled.</span>
+      </section>
+
+      <section class="card connection-card" aria-labelledby="connection-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">DEVICE</p>
+            <h2 id="connection-title">Connection readiness</h2>
+          </div>
+          <span id="connection-state" class="state-chip">Checking browser</span>
+        </div>
+        <p id="ble-detail" class="muted" aria-live="polite"></p>
+        <button id="connect-button" class="button button-secondary" type="button" disabled>
+          Connect Xsens DOT
+        </button>
+        <button id="disconnect-button" class="button button-secondary" type="button" disabled>
+          Disconnect
+        </button>
+        <button id="stop-stream-button" class="button button-danger" type="button" hidden disabled>
+          Stop lingering DOT stream
+        </button>
+        <div id="probe-recovery-panel" class="experimental-probe" hidden>
+          <strong>Experimental probe recovery required</strong>
+          <p id="probe-recovery-status" class="helper" aria-live="polite">
+            A previous probe may have left the sensor streaming. Stop it with the official DOT app before continuing.
+          </p>
+          <button id="acknowledge-probe-stop-button" class="button button-secondary" type="button">
+            I stopped the sensor with the official DOT app
+          </button>
+        </div>
+        <div id="firmware-probe-panel" class="experimental-probe" hidden>
+          <strong>Experimental firmware 3.0.0 test</strong>
+          <p class="helper">
+            Tries revision-C mode 21 for five seconds, then sends stop. Samples stay in memory and are not uploaded or saved.
+            Firmware 3.0.0 BLE compatibility is unverified, and its release notes warn of possible packet loss.
+            Stay connected; if stop fails or BLE drops, stop the sensor with the official DOT app.
+          </p>
+          <button id="firmware-probe-button" class="button button-danger" type="button" disabled>
+            Run 5-second experimental test
+          </button>
+          <p id="firmware-probe-status" class="helper" aria-live="polite">No experimental test run.</p>
+        </div>
+        <p id="sensor-identity" class="helper">No sensor connected.</p>
+        <p class="helper">Connection is explicit and must be initiated by the user. BLE support on this phone/browser is not yet verified.</p>
+        <p class="helper">DOT may keep streaming after a BLE disconnect. Reconnect and stop it, or use the official DOT app if firmware compatibility is unknown.</p>
+      </section>
+
+      <section class="card capture-card" aria-labelledby="recording-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">RECORDING</p>
+            <h2 id="recording-title">Capture</h2>
+          </div>
+          <span id="recording-state" class="state-chip state-idle">Not recording</span>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><span>Elapsed</span><strong id="elapsed">00:00</strong></div>
+          <div class="stat"><span>Samples</span><strong id="sample-count">0</strong></div>
+          <div class="stat"><span>Server acknowledged</span><strong id="ack-count">0</strong></div>
+          <div class="stat"><span>Waiting to upload</span><strong id="pending-count">0</strong></div>
+        </div>
+
+        <div class="chart-overview-heading">
+          <strong>Live signals</strong>
+          <span id="rate">0 samples/s</span>
+        </div>
+        <div class="signal-charts">
+          <section class="signal-chart" aria-labelledby="acceleration-chart-title">
+            <div class="signal-chart-heading">
+              <div>
+                <h3 id="acceleration-chart-title">Acceleration</h3>
+                <p id="acceleration-unit" class="chart-unit">Units depend on data source</p>
+              </div>
+              <div class="chart-axis-picker">
+                <label for="acceleration-axes">Axes</label>
+                <select id="acceleration-axes">
+                  <option value="all">All axes</option>
+                  <option value="x">X</option>
+                  <option value="y">Y</option>
+                  <option value="z">Z</option>
+                </select>
+              </div>
+            </div>
+            <canvas id="acceleration-signal" class="signal-canvas" width="720" height="180" aria-label="Acceleration signal waveform"></canvas>
+            <div class="chart-legend" aria-label="Axis color legend">
+              <span><i class="axis-swatch axis-x" aria-hidden="true"></i>X</span>
+              <span><i class="axis-swatch axis-y" aria-hidden="true"></i>Y</span>
+              <span><i class="axis-swatch axis-z" aria-hidden="true"></i>Z</span>
+            </div>
+            <div class="chart-range">
+              <div class="chart-range-heading">
+                <span id="acceleration-range-label">No readings yet</span>
+                <button id="acceleration-latest" class="chart-latest" type="button" disabled>Latest</button>
+              </div>
+              <div id="acceleration-range-track" class="chart-range-track" aria-label="Acceleration chart visible range">
+                <div id="acceleration-range-selection" class="chart-range-selection"></div>
+                <div id="acceleration-range-start" class="chart-range-handle" data-edge="start" role="slider" tabindex="-1" aria-label="Acceleration chart start sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                <div id="acceleration-range-end" class="chart-range-handle" data-edge="end" role="slider" tabindex="-1" aria-label="Acceleration chart end sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="signal-chart" aria-labelledby="gyroscope-chart-title">
+            <div class="signal-chart-heading">
+              <div>
+                <h3 id="gyroscope-chart-title">Gyroscope</h3>
+                <p id="gyroscope-unit" class="chart-unit">Units depend on data source</p>
+              </div>
+              <div class="chart-axis-picker">
+                <label for="gyroscope-axes">Axes</label>
+                <select id="gyroscope-axes">
+                  <option value="all">All axes</option>
+                  <option value="x">X</option>
+                  <option value="y">Y</option>
+                  <option value="z">Z</option>
+                </select>
+              </div>
+            </div>
+            <canvas id="gyroscope-signal" class="signal-canvas" width="720" height="180" aria-label="Gyroscope signal waveform"></canvas>
+            <div class="chart-legend" aria-label="Axis color legend">
+              <span><i class="axis-swatch axis-x" aria-hidden="true"></i>X</span>
+              <span><i class="axis-swatch axis-y" aria-hidden="true"></i>Y</span>
+              <span><i class="axis-swatch axis-z" aria-hidden="true"></i>Z</span>
+            </div>
+            <div class="chart-range">
+              <div class="chart-range-heading">
+                <span id="gyroscope-range-label">No readings yet</span>
+                <button id="gyroscope-latest" class="chart-latest" type="button" disabled>Latest</button>
+              </div>
+              <div id="gyroscope-range-track" class="chart-range-track" aria-label="Gyroscope chart visible range">
+                <div id="gyroscope-range-selection" class="chart-range-selection"></div>
+                <div id="gyroscope-range-start" class="chart-range-handle" data-edge="start" role="slider" tabindex="-1" aria-label="Gyroscope chart start sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                <div id="gyroscope-range-end" class="chart-range-handle" data-edge="end" role="slider" tabindex="-1" aria-label="Gyroscope chart end sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <p class="helper">Drag the highlighted range to scroll through readings; drag either end to zoom. Full-session chart history stays in browser memory, separately from the durable upload queue and server copy.</p>
+
+        <div class="session-note">
+          <label for="session-note">Session note (optional)</label>
+          <textarea id="session-note" rows="3" maxlength="1000" placeholder="Add context for this session"></textarea>
+        </div>
+
+        <div class="actions">
+          <button id="start-sensor-button" class="button button-primary" type="button" disabled>Start DOT capture</button>
+          <button id="start-button" class="button button-secondary" type="button">Start simulation</button>
+          <button id="stop-button" class="button button-danger" type="button" disabled>Stop and upload</button>
+          <button id="retry-button" class="button button-secondary" type="button" disabled>Retry pending upload</button>
+          <button id="complete-button" class="button button-secondary" type="button" disabled>Finalize saved session</button>
+        </div>
+        <p id="upload-state" class="status-line" aria-live="polite">Ready. Simulation is synthetic; DOT capture requires a connected sensor.</p>
+        <p id="error-message" class="error-message" role="alert" hidden></p>
+        <div class="session-box">
+          <span>Session ID</span>
+          <code id="session-id">Not created</code>
+        </div>
+      </section>
+
+      <section class="card retrieval-card" aria-labelledby="retrieval-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">PERSISTED DATA</p>
+            <h2 id="retrieval-title">Retrieve a saved session</h2>
+          </div>
+        </div>
+        <label for="retrieve-id">Session ID</label>
+        <div class="retrieve-row">
+          <input id="retrieve-id" type="text" inputmode="text" autocomplete="off" placeholder="Paste a session ID">
+          <button id="retrieve-button" class="button button-secondary" type="button">Load saved session</button>
+        </div>
+        <p id="retrieve-result" class="status-line" aria-live="polite">Sessions are stored in the server database.</p>
+      </section>
+
+      <footer>
+        <span>Contract v1</span>
+        <a href="https://www.xsens.com/wearables/xsens-dot" target="_blank" rel="noreferrer">Xsens DOT references</a>
+      </footer>
+    </main>
+    <script src="/capture-queue.js" defer></script>
+    <script src="/dot-protocol.js" defer></script>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
