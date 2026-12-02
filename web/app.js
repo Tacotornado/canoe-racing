@@ -19,8 +19,8 @@ const DOT = {
   measurementService: "15172000-4947-11e9-8646-d663bd873d93",
   control: "15172001-4947-11e9-8646-d663bd873d93",
   mediumPayload: "15172003-4947-11e9-8646-d663bd873d93",
-  batteryService: "00003000-0000-1000-8000-00805f9b34fb",
-  battery: "00003001-0000-1000-8000-00805f9b34fb",
+  batteryService: 0x180f,
+  battery: 0x2a19,
   rateQuantitiesMode: 21,
 };
 
@@ -1224,11 +1224,11 @@ async function updateBatteryLevel() {
   try {
     const value = await state.batteryCharacteristic.readValue();
     const batteryPercent = value.getUint8(0);
-    const chargingStatus = value.getUint8(1);
-    console.log(`Battery: ${batteryPercent}%, Charging: ${chargingStatus === 1 ? "Yes" : "No"}`);
+    console.log(`Battery: ${batteryPercent}%`);
     elements.batteryDisplay.textContent = `${batteryPercent}%`;
   } catch (error) {
-    console.log("Could not read battery level:", error.message);
+    console.warn("Could not read battery level:", error.message);
+    elements.batteryDisplay.textContent = "?";
   }
 }
 
