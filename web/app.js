@@ -1146,6 +1146,27 @@ async function connectSensor() {
       console.log("Battery service not available:", batteryError.message);
       console.log("Battery error details:", batteryError);
       elements.batteryDisplay.textContent = "?";
+      
+      // Debug: List all available services to find the actual battery service UUID
+      try {
+        console.log("=== Enumerating all GATT services on sensor ===");
+        const allServices = await server.getPrimaryServices();
+        console.log(`Found ${allServices.length} services:`);
+        for (const svc of allServices) {
+          console.log(`  Service: ${svc.uuid} (${svc.uuid.substring(0, 8)})`);
+          try {
+            const chars = await svc.getCharacteristics();
+            for (const char of chars) {
+              console.log(`    - Characteristic: ${char.uuid} (${char.uuid.substring(0, 8)})`);
+            }
+          } catch (charError) {
+            console.log(`    - Could not enumerate characteristics: ${charError.message}`);
+          }
+        }
+        console.log("=== End service enumeration ===");
+      } catch (enumError) {
+        console.log("Could not enumerate services:", enumError.message);
+      }
     }
     
     try {
