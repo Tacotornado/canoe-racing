@@ -1115,7 +1115,7 @@ async function connectSensor() {
         { namePrefix: "Xsens Dot" },
         { namePrefix: "Xsens DOT" },
       ],
-      optionalServices: [DOT.configurationService, DOT.measurementService, DOT.batteryService],
+      optionalServices: [DOT.configurationService, DOT.measurementService],
     });
     state.sensorDevice = device;
     device.addEventListener("gattserverdisconnected", handleSensorDisconnected);
@@ -1145,7 +1145,7 @@ async function connectSensor() {
     } catch (batteryError) {
       console.log("Battery service not available:", batteryError.message);
       console.log("Battery error details:", batteryError);
-      elements.batteryDisplay.textContent = "?";
+      elements.batteryDisplay.textContent = "N/A";
       
       // Debug: List all available services to find the actual battery service UUID
       try {
