@@ -19,8 +19,8 @@ const DOT = {
   measurementService: "15172000-4947-11e9-8646-d663bd873d93",
   control: "15172001-4947-11e9-8646-d663bd873d93",
   mediumPayload: "15172003-4947-11e9-8646-d663bd873d93",
-  batteryService: "0x3000",    // Try short UUID format
-  battery: "0x3001",           // Try short UUID format
+  batteryService: "00003000-0000-1000-8000-00805f9b34fb",  // Full 128-bit UUID for requestDevice()
+  battery: "00003001-0000-1000-8000-00805f9b34fb",         // Full 128-bit UUID for requestDevice()
   rateQuantitiesMode: 21,
 };
 
