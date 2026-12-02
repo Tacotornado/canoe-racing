@@ -258,3 +258,35 @@ def validate_completion_payload(payload):
         "athleteId": athlete_id,
         "note": note.strip(),
     }
+
+
+def validate_dot_csv_import_payload(payload):
+    payload = _require_object(payload, "request")
+    if set(payload) != {"athleteId", "note", "csvText"}:
+        raise ContractError("request must contain athleteId, note, and csvText")
+
+    athlete_id = payload["athleteId"]
+    if not isinstance(athlete_id, str):
+        raise ContractError("athleteId must be a UUID")
+    try:
+        athlete_id = str(uuid.UUID(athlete_id))
+    except ValueError as exc:
+        raise ContractError("athleteId must be a UUID") from exc
+
+    note = payload["note"]
+    if not isinstance(note, str) or len(note) > 1000:
+        raise ContractError("note must be a string of at most 1000 characters")
+
+    csv_text = payload["csvText"]
+    if not isinstance(csv_text, str) or not csv_text.strip():
+        raise ContractError("csvText must be a non-empty string")
+    try:
+        csv_text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ContractError("csvText must contain valid Unicode text") from exc
+
+    return {
+        "athleteId": athlete_id,
+        "note": note.strip(),
+        "csvText": csv_text,
+    }

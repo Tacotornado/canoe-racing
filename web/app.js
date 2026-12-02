@@ -14,10 +14,13 @@ const AXIS_COLORS = {
 
 const DOT = {
   configurationService: "15171000-4947-11e9-8646-d663bd873d93",
+  configControl: "15171002-4947-11e9-8646-d663bd873d93",
   deviceInfo: "15171001-4947-11e9-8646-d663bd873d93",
   measurementService: "15172000-4947-11e9-8646-d663bd873d93",
   control: "15172001-4947-11e9-8646-d663bd873d93",
   mediumPayload: "15172003-4947-11e9-8646-d663bd873d93",
+  batteryService: "00003000-0000-1000-8000-00805f9b34fb",
+  battery: "00003001-0000-1000-8000-00805f9b34fb",
   rateQuantitiesMode: 21,
 };
 
@@ -34,6 +37,10 @@ const elements = {
   sensorIdentity: document.querySelector("#sensor-identity"),
   connect: document.querySelector("#connect-button"),
   disconnect: document.querySelector("#disconnect-button"),
+  deviceNameBattery: document.querySelector("#device-name-battery"),
+  deviceDisplayName: document.querySelector("#device-display-name"),
+  batteryDisplay: document.querySelector("#battery-display"),
+  identifyButton: document.querySelector("#identify-button"),
   stopStream: document.querySelector("#stop-stream-button"),
   probeRecoveryPanel: document.querySelector("#probe-recovery-panel"),
   probeRecoveryStatus: document.querySelector("#probe-recovery-status"),
@@ -46,6 +53,8 @@ const elements = {
   stop: document.querySelector("#stop-button"),
   retry: document.querySelector("#retry-button"),
   complete: document.querySelector("#complete-button"),
+  newSession: document.querySelector("#new-session-button"),
+  deleteSession: document.querySelector("#delete-session-button"),
   sessionNote: document.querySelector("#session-note"),
   recordingState: document.querySelector("#recording-state"),
   elapsed: document.querySelector("#elapsed"),
@@ -99,6 +108,7 @@ const state = {
   recording: false,
   stopped: false,
   starting: false,
+  sessionSaved: false,
   samples: [],
   display: [],
   chartViews: {
@@ -133,6 +143,8 @@ const state = {
   probeHandler: null,
   controlCharacteristic: null,
   payloadCharacteristic: null,
+  batteryCharacteristic: null,
+  configControlCharacteristic: null,
   notificationHandler: null,
 };
 
@@ -322,6 +334,12 @@ function updateCounts() {
     !(state.sessionAthleteId || state.selectedAthleteId) ||
     state.gapRanges.length > 0 ||
     state.incompleteReasons.length > 0;
+  
+  const hasUnsavedSession = state.sessionId && !state.sessionSaved && state.stopped;
+  const hasSavedSession = state.sessionId && state.sessionSaved;
+  elements.newSession.hidden = !hasSavedSession;
+  elements.deleteSession.hidden = !hasUnsavedSession;
+  
   elements.stop.disabled = !state.recording;
   elements.startSensor.disabled =
     !state.sensorDevice ||
@@ -1048,6 +1066,8 @@ function handleSensorDisconnected() {
   state.sensorDevice = null;
   state.controlCharacteristic = null;
   state.payloadCharacteristic = null;
+  state.batteryCharacteristic = null;
+  state.configControlCharacteristic = null;
   state.notificationHandler = null;
   if (state.timer !== null) window.clearInterval(state.timer);
   if (state.flushTimer !== null) window.clearInterval(state.flushTimer);
@@ -1072,6 +1092,10 @@ function handleSensorDisconnected() {
     : "The sensor is not connected.";
   setConnectionStatus("Disconnected", state.streamMayBeActive ? "error" : "idle", detail);
   elements.sensorIdentity.textContent = "No sensor connected.";
+  elements.deviceNameBattery.hidden = true;
+  elements.identifyButton.hidden = true;
+  elements.deviceDisplayName.textContent = "--";
+  elements.batteryDisplay.textContent = "--";
   updateCounts();
 }
 
@@ -1091,7 +1115,7 @@ async function connectSensor() {
         { namePrefix: "Xsens Dot" },
         { namePrefix: "Xsens DOT" },
       ],
-      optionalServices: [DOT.configurationService, DOT.measurementService],
+      optionalServices: [DOT.configurationService, DOT.measurementService, DOT.batteryService],
     });
     state.sensorDevice = device;
     device.addEventListener("gattserverdisconnected", handleSensorDisconnected);
@@ -1103,12 +1127,41 @@ async function connectSensor() {
     const measurement = await server.getPrimaryService(DOT.measurementService);
     state.controlCharacteristic = await measurement.getCharacteristic(DOT.control);
     state.payloadCharacteristic = await measurement.getCharacteristic(DOT.mediumPayload);
+    
+    try {
+      const batteryService = await server.getPrimaryService(DOT.batteryService);
+      state.batteryCharacteristic = await batteryService.getCharacteristic(DOT.battery);
+      console.log("Battery service found, reading battery level");
+      await updateBatteryLevel();
+      state.batteryCharacteristic.addEventListener("characteristicvaluechanged", () => {
+        console.log("Battery level changed, updating");
+        updateBatteryLevel();
+      });
+      await state.batteryCharacteristic.startNotifications();
+    } catch (batteryError) {
+      console.log("Battery service not available:", batteryError.message);
+    }
+    
+    try {
+      const configControlCharacteristic = await configuration.getCharacteristic(DOT.configControl);
+      state.configControlCharacteristic = configControlCharacteristic;
+      elements.identifyButton.disabled = false;
+    } catch (configError) {
+      console.log("Config control not available:", configError.message);
+      elements.identifyButton.disabled = true;
+    }
     state.sensorProductCode = info.productCode;
     state.sensorFirmwareVersion = info.firmwareVersion;
     state.sensorFirmwareSupported = isFirmwareCaptureSupported(info.firmwareVersion);
     const deviceName = device.name || "DOT sensor";
     elements.sensorIdentity.textContent =
       `${deviceName} (${info.productCode}), firmware ${info.firmwareVersion}`;
+    
+    // Display device name and battery info
+    elements.deviceDisplayName.textContent = deviceName;
+    elements.deviceNameBattery.hidden = false;
+    elements.identifyButton.hidden = false;
+    
     if (state.probeRecoveryPending) {
       setConnectionStatus(
         "Experimental probe recovery required",
@@ -1140,6 +1193,8 @@ async function connectSensor() {
     state.sensorDevice = null;
     state.controlCharacteristic = null;
     state.payloadCharacteristic = null;
+    state.batteryCharacteristic = null;
+    state.configControlCharacteristic = null;
     if (error.name === "NotFoundError") {
       setConnectionStatus("Not connected", "idle", "Sensor selection was cancelled.");
     } else {
@@ -1161,6 +1216,43 @@ async function writeMeasurementControl(action) {
     await state.controlCharacteristic.writeValueWithResponse(value);
   } else {
     await state.controlCharacteristic.writeValue(value);
+  }
+}
+
+async function updateBatteryLevel() {
+  if (!state.batteryCharacteristic) return;
+  try {
+    const value = await state.batteryCharacteristic.readValue();
+    const batteryPercent = value.getUint8(0);
+    const chargingStatus = value.getUint8(1);
+    console.log(`Battery: ${batteryPercent}%, Charging: ${chargingStatus === 1 ? "Yes" : "No"}`);
+    elements.batteryDisplay.textContent = `${batteryPercent}%`;
+  } catch (error) {
+    console.log("Could not read battery level:", error.message);
+  }
+}
+
+async function identifySensor() {
+  if (!state.configControlCharacteristic) {
+    alert("Device control is not available on this sensor.");
+    return;
+  }
+  
+  elements.identifyButton.disabled = true;
+  
+  try {
+    // Device Control is a 32-byte write-only configuration structure.
+    // Visit Index bit 0 selects the identifying field; byte 1 enables it.
+    const command = new Uint8Array(32);
+    command[0] = 0x01;
+    command[1] = 0x01;
+    console.log("Sending identify command to sensor");
+    await state.configControlCharacteristic.writeValue(command);
+  } catch (error) {
+    console.error("Failed to identify sensor:", error.message);
+    alert(`Failed to identify sensor: ${error.message}`);
+  } finally {
+    elements.identifyButton.disabled = false;
   }
 }
 
@@ -1593,6 +1685,7 @@ async function finishSession() {
       }),
     });
     state.acknowledged = result.acceptedSampleCount;
+    state.sessionSaved = true;
     setRecordingState("Saved", "live");
     elements.uploadState.textContent =
       `Session saved with ${result.acceptedSampleCount} server-acknowledged samples.`;
@@ -1602,6 +1695,7 @@ async function finishSession() {
       showError(`Session is saved on the server, but local queue cleanup failed: ${error.message}`);
     }
     await retrieveSession(state.sessionId);
+    updateCounts();
   } catch (error) {
     const missing = error.body?.missingRanges;
     const details = missing?.length
@@ -1627,6 +1721,55 @@ async function retrieveSession(sessionId) {
   resetChartViews();
   drawSignal();
   return result;
+}
+
+function resetSessionState() {
+  state.sessionId = null;
+  state.source = null;
+  state.sessionAthleteId = null;
+  state.sessionSaved = false;
+  state.sampleIndex = 0;
+  state.acknowledged = 0;
+  state.samples = [];
+  state.display = [];
+  state.sampleTimes = [];
+  state.gapRanges = [];
+  state.incompleteReasons = [];
+  state.persistenceError = null;
+  state.inFlightBatch = null;
+  state.recording = false;
+  state.stopped = false;
+  elements.sessionNote.value = "";
+  elements.sessionId.textContent = "Not created";
+  elements.uploadState.textContent = "Ready. Simulation is synthetic; DOT capture requires a connected sensor.";
+  elements.error.textContent = "";
+  elements.error.hidden = true;
+  setRecordingState("Not recording", "idle");
+  resetChartViews();
+  updateCounts();
+  drawSignal();
+}
+
+function deleteUnsavedSession() {
+  if (!state.sessionId || state.sessionSaved) {
+    showError("No unsaved session to delete.");
+    return;
+  }
+  CaptureQueueStore.clearCapture(state.sessionId).then(() => {
+    resetSessionState();
+    elements.uploadState.textContent = "Session deleted. Ready to start a new recording.";
+  }).catch((error) => {
+    showError(`Could not delete session: ${error.message}`);
+  });
+}
+
+function startNewSession() {
+  if (state.sessionId && !state.sessionSaved) {
+    showError("Please finalize or delete the current session before starting a new one.");
+    return;
+  }
+  resetSessionState();
+  elements.uploadState.textContent = "Ready to start a new recording.";
 }
 
 function updateBleReadiness() {
@@ -1798,6 +1941,7 @@ elements.sessionNote.addEventListener("change", () => {
   });
 });
 elements.disconnect.addEventListener("click", disconnectSensor);
+elements.identifyButton.addEventListener("click", identifySensor);
 elements.stopStream.addEventListener("click", stopReconnectedSensorStream);
 elements.firmwareProbe.addEventListener("click", runFirmwareProbe);
 elements.acknowledgeProbeStop.addEventListener("click", acknowledgeProbeStopped);
@@ -1812,6 +1956,8 @@ elements.stop.addEventListener("click", () => {
 });
 elements.retry.addEventListener("click", () => flushQueue());
 elements.complete.addEventListener("click", finishSession);
+elements.newSession.addEventListener("click", startNewSession);
+elements.deleteSession.addEventListener("click", deleteUnsavedSession);
 elements.retrieve.addEventListener("click", async () => {
   const sessionId = elements.retrieveId.value.trim();
   if (!sessionId) {
@@ -1918,6 +2064,30 @@ for (const [name, chart] of Object.entries(signalCharts)) {
   });
   updateChartNavigator(name);
 }
+
+function preserveUIState() {
+  try {
+    sessionStorage.setItem("captureSessionNote", elements.sessionNote.value);
+    sessionStorage.setItem("selectedAthleteId", state.selectedAthleteId || "");
+  } catch (error) {
+    console.warn("Could not preserve UI state:", error.message);
+  }
+}
+
+function restoreUIState() {
+  try {
+    const savedNote = sessionStorage.getItem("captureSessionNote");
+    if (savedNote) {
+      elements.sessionNote.value = savedNote;
+    }
+  } catch (error) {
+    console.warn("Could not restore UI state:", error.message);
+  }
+}
+
+window.addEventListener("beforeunload", preserveUIState);
+
+restoreUIState();
 updateBleReadiness();
 restoreProbeVerification();
 restoreProbeRecoveryState();

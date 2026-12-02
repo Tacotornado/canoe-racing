@@ -60,15 +60,26 @@
             <p class="eyebrow">DEVICE</p>
             <h2 id="connection-title">Connection readiness</h2>
           </div>
-          <span id="connection-state" class="state-chip">Checking browser</span>
+          <div class="device-status-info">
+            <div id="device-name-battery" class="device-name-battery" hidden>
+              <span id="device-display-name" class="device-name">--</span>
+              <span id="battery-display" class="battery-info">--</span>
+            </div>
+            <span id="connection-state" class="state-chip">Checking browser</span>
+          </div>
         </div>
         <p id="ble-detail" class="muted" aria-live="polite"></p>
-        <button id="connect-button" class="button button-secondary" type="button" disabled>
-          Connect Xsens DOT
-        </button>
-        <button id="disconnect-button" class="button button-secondary" type="button" disabled>
-          Disconnect
-        </button>
+        <div class="button-row">
+          <button id="connect-button" class="button button-secondary" type="button" disabled>
+            Connect Xsens DOT
+          </button>
+          <button id="disconnect-button" class="button button-secondary" type="button" disabled>
+            Disconnect
+          </button>
+          <button id="identify-button" class="button button-secondary" type="button" disabled hidden>
+            Identify (blink LED)
+          </button>
+        </div>
         <button id="stop-stream-button" class="button button-danger" type="button" hidden disabled>
           Stop lingering DOT stream
         </button>
@@ -202,6 +213,8 @@
           <button id="stop-button" class="button button-danger" type="button" disabled>Stop and upload</button>
           <button id="retry-button" class="button button-secondary" type="button" disabled>Retry pending upload</button>
           <button id="complete-button" class="button button-secondary" type="button" disabled>Finalize saved session</button>
+          <button id="new-session-button" class="button button-secondary" type="button" hidden>Start new session</button>
+          <button id="delete-session-button" class="button button-secondary" type="button" hidden>Delete unsaved session</button>
         </div>
         <p id="upload-state" class="status-line" aria-live="polite">Ready. Simulation is synthetic; DOT capture requires a connected sensor.</p>
         <p id="error-message" class="error-message" role="alert" hidden></p>

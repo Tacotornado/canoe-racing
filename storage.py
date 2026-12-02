@@ -6,6 +6,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from contract import MAX_BATCH_SAMPLES
+
 
 class StoreNotFound(Exception):
     pass
@@ -116,7 +118,8 @@ class CaptureStore:
                 f"""
                 SELECT sessions.id, sessions.source, sessions.created_at,
                     sessions.completed_at, sessions.sample_count,
-                    sessions.note, sessions.athlete_id, athletes.name AS athlete_name
+                    sessions.note, sessions.athlete_id, athletes.name AS athlete_name,
+                    sessions.metadata_json
                 FROM sessions
                 LEFT JOIN athletes ON athletes.id = sessions.athlete_id
                 WHERE {' AND '.join(clauses)}
@@ -135,6 +138,12 @@ class CaptureStore:
                 "athleteId": row["athlete_id"],
                 "athleteName": row["athlete_name"],
                 "note": row["note"],
+                "captureMethod": json.loads(row["metadata_json"]).get(
+                    "captureMethod"
+                ),
+                "packetCounterGaps": json.loads(row["metadata_json"]).get(
+                    "packetCounterGaps", []
+                ),
             }
             for row in rows
         ]
@@ -166,6 +175,131 @@ class CaptureStore:
                 ),
             )
         return self.get_session(session_id)
+
+    def import_dot_csv(self, athlete_id, note, parsed, content_sha256):
+        session_id = str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"xsens-dot-csv:{content_sha256}:{athlete_id}:{note}",
+            )
+        )
+        samples = parsed["samples"]
+        imported_at = utc_now()
+        metadata = {
+            **parsed["metadata"],
+            "importSha256": content_sha256,
+        }
+
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            athlete = connection.execute(
+                "SELECT name FROM athletes WHERE id = ?", (athlete_id,)
+            ).fetchone()
+            if athlete is None:
+                raise StoreNotFound("athlete not found")
+
+            existing = connection.execute(
+                """
+                SELECT id, created_at, completed_at, sample_count
+                FROM sessions WHERE id = ?
+                """,
+                (session_id,),
+            ).fetchone()
+            if existing is not None:
+                return {
+                    "sessionId": existing["id"],
+                    "status": "complete",
+                    "source": "xsens-dot",
+                    "athleteId": athlete_id,
+                    "athleteName": athlete["name"],
+                    "note": note,
+                    "createdAt": existing["created_at"],
+                    "completedAt": existing["completed_at"],
+                    "sampleCount": existing["sample_count"],
+                    "packetCounterGaps": parsed["packetCounterGaps"],
+                    "idempotent": True,
+                }
+
+            connection.execute(
+                """
+                INSERT INTO sessions (
+                    id, created_at, completed_at, status, source, schema_version,
+                    measurement_semantics_json, metadata_json, sample_count,
+                    expected_sample_count, athlete_id, note
+                ) VALUES (?, ?, ?, 'complete', 'xsens-dot', 1, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    parsed["createdAt"],
+                    parsed["completedAt"],
+                    canonical_json(parsed["measurementSemantics"]),
+                    canonical_json(metadata),
+                    len(samples),
+                    len(samples),
+                    athlete_id,
+                    note,
+                ),
+            )
+
+            for offset in range(0, len(samples), MAX_BATCH_SAMPLES):
+                batch_samples = samples[offset : offset + MAX_BATCH_SAMPLES]
+                batch_id = str(uuid.uuid4())
+                batch_payload = {"batchId": batch_id, "samples": batch_samples}
+                payload_sha256 = hashlib.sha256(
+                    canonical_json(batch_payload).encode("utf-8")
+                ).hexdigest()
+                connection.execute(
+                    """
+                    INSERT INTO batches (
+                        session_id, batch_id, payload_sha256, first_index, last_index,
+                        sample_count, gaps_json, accepted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)
+                    """,
+                    (
+                        session_id,
+                        batch_id,
+                        payload_sha256,
+                        batch_samples[0]["sampleIndex"],
+                        batch_samples[-1]["sampleIndex"],
+                        len(batch_samples),
+                        imported_at,
+                    ),
+                )
+                for sample in batch_samples:
+                    connection.execute(
+                        """
+                        INSERT INTO samples (
+                            session_id, sample_index, batch_id, received_at,
+                            device_timestamp_json, elapsed_ms, acceleration_json,
+                            gyroscope_json, packet_metadata_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            session_id,
+                            sample["sampleIndex"],
+                            batch_id,
+                            imported_at,
+                            canonical_json(sample["deviceTimestamp"]),
+                            sample["elapsedMs"],
+                            canonical_json(sample["acceleration"]),
+                            canonical_json(sample["gyroscope"]),
+                            canonical_json(sample["packetMetadata"]),
+                        ),
+                    )
+
+        return {
+            "sessionId": session_id,
+            "status": "complete",
+            "source": "xsens-dot",
+            "athleteId": athlete_id,
+            "athleteName": athlete["name"],
+            "note": note,
+            "createdAt": parsed["createdAt"],
+            "completedAt": parsed["completedAt"],
+            "sampleCount": len(samples),
+            "packetCounterGaps": parsed["packetCounterGaps"],
+            "idempotent": False,
+        }
 
     def ingest_batch(self, session_id, payload):
         digest = hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()

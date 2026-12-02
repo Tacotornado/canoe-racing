@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import tempfile
 import threading
@@ -10,6 +12,17 @@ from urllib.parse import urlencode
 
 from app import create_server
 from migrate import migrate
+
+
+DOT_CSV = """DeviceTag:,Movella DOT
+FirmwareVersion:,2.1.0
+AppVersion:,2023.6.0
+StartTime: ,2026-05-22_12:00:00_000 GMT+8
+
+PacketCounter,SampleTimeFine,Euler_X,Euler_Y,Euler_Z,Acc_X,Acc_Y,Acc_Z,Gyr_X,Gyr_Y,Gyr_Z
+0,1000,1.25,2.5,3.75,0,-0.5,9.8,0.1,0.2,0.3
+2,9333,,,,-0.1,,9.6,,-0.4,-0.5
+"""
 
 
 def session_body():
@@ -245,6 +258,126 @@ class ApiTests(unittest.TestCase):
         status, response = self.request("GET", f"/api/sessions?{query}")
         self.assertEqual(status, 200)
         self.assertEqual(response["sessions"], [])
+
+    def test_completed_session_csv_export_preserves_metadata_and_null_axes(self):
+        athlete = self.create_athlete("=Taylor")
+        session_id = self.create_session()
+        self.assertEqual(self.post_batch(session_id, [sample(0)])[0], 200)
+        status, _ = self.complete_session(
+            session_id, athlete["athleteId"], 1, "=1+1"
+        )
+        self.assertEqual(status, 200)
+
+        request = urllib.request.Request(
+            f"{self.base_url}/api/sessions/{session_id}/export.csv"
+        )
+        response = urllib.request.urlopen(request, timeout=3)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers.get_content_type(), "text/csv")
+        self.assertIn(
+            f'filename="session-{session_id}.csv"',
+            response.headers["Content-Disposition"],
+        )
+        text = response.read().decode("utf-8-sig")
+        response.close()
+        rows = list(csv.DictReader(io.StringIO(text)))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["session_id"], session_id)
+        self.assertEqual(rows[0]["athlete_name"], "'=Taylor")
+        self.assertEqual(rows[0]["note"], "'=1+1")
+        self.assertEqual(rows[0]["device_timestamp"], "null")
+        self.assertEqual(rows[0]["acceleration_x"], "0.0")
+        self.assertEqual(rows[0]["acceleration_y"], "null")
+        self.assertEqual(rows[0]["gyroscope_z"], "0.3")
+        self.assertEqual(rows[0]["acceleration_unit"], "unverified")
+
+    def test_dot_csv_import_is_idempotent_and_retrievable_after_restart(self):
+        athlete = self.create_athlete("Jordan")
+        payload = {
+            "athleteId": athlete["athleteId"],
+            "note": "  imported practice  ",
+            "csvText": DOT_CSV,
+        }
+        status, imported = self.request("POST", "/api/sessions/import", payload)
+        self.assertEqual(status, 201)
+        self.assertEqual(imported["status"], "complete")
+        self.assertEqual(imported["source"], "xsens-dot")
+        self.assertEqual(imported["athleteName"], "Jordan")
+        self.assertEqual(imported["note"], "imported practice")
+        self.assertEqual(imported["sampleCount"], 2)
+        self.assertEqual(imported["createdAt"], "2026-05-22T04:00:00.000Z")
+        self.assertEqual(imported["completedAt"], "2026-05-22T04:00:00.008Z")
+        self.assertEqual(
+            imported["packetCounterGaps"], [{"start": 1, "end": 1}]
+        )
+
+        status, replay = self.request("POST", "/api/sessions/import", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(replay["idempotent"])
+        self.assertEqual(replay["sessionId"], imported["sessionId"])
+
+        query = urlencode(
+            {
+                "athleteId": athlete["athleteId"],
+                "fromDate": "2026-05-22",
+                "toDate": "2026-05-22",
+            }
+        )
+        status, sessions = self.request("GET", f"/api/sessions?{query}")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(sessions["sessions"]), 1)
+        self.assertEqual(sessions["sessions"][0]["captureMethod"], "sensor-csv-import")
+        self.assertEqual(
+            sessions["sessions"][0]["packetCounterGaps"],
+            [{"start": 1, "end": 1}],
+        )
+
+        self.restart_server()
+        status, stored = self.request(
+            "GET", f"/api/sessions/{imported['sessionId']}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(stored["status"], "complete")
+        self.assertEqual(stored["metadata"]["appVersion"], "2023.6.0")
+        self.assertEqual(
+            stored["metadata"]["packetCounterGaps"], [{"start": 1, "end": 1}]
+        )
+        self.assertEqual(stored["samples"][1]["sampleIndex"], 1)
+        self.assertIsNone(stored["samples"][1]["acceleration"]["y"])
+        self.assertEqual(
+            stored["samples"][0]["packetMetadata"]["euler"],
+            {"x": 1.25, "y": 2.5, "z": 3.75},
+        )
+
+        request = urllib.request.Request(
+            f"{self.base_url}/api/sessions/{imported['sessionId']}/export.csv"
+        )
+        response = urllib.request.urlopen(request, timeout=3)
+        rows = list(csv.DictReader(io.StringIO(response.read().decode("utf-8-sig"))))
+        response.close()
+        self.assertEqual(rows[0]["capture_method"], "sensor-csv-import")
+        self.assertEqual(rows[0]["app_version"], "2023.6.0")
+        self.assertEqual(
+            json.loads(rows[0]["packet_counter_gaps_json"]),
+            [{"start": 1, "end": 1}],
+        )
+
+    def test_dot_csv_import_rejects_unsupported_headers_and_unknown_athlete(self):
+        athlete = self.create_athlete("Casey")
+        payload = {
+            "athleteId": athlete["athleteId"],
+            "note": "",
+            "csvText": "DeviceTag:,Movella DOT\n",
+        }
+        status, response = self.request("POST", "/api/sessions/import", payload)
+        self.assertEqual(status, 400)
+        self.assertIn("Unsupported DOT CSV columns", response["message"])
+
+        payload["csvText"] = DOT_CSV
+        payload["athleteId"] = str(uuid.uuid4())
+        status, response = self.request("POST", "/api/sessions/import", payload)
+        self.assertEqual(status, 404)
+        self.assertEqual(response["message"], "athlete not found")
 
     def test_complete_rejects_unknown_athlete_and_invalid_query_date(self):
         session_id = self.create_session()

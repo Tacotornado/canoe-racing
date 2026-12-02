@@ -1,3 +1,6 @@
+import csv
+import hashlib
+import io
 import json
 import logging
 import os
@@ -11,16 +14,124 @@ from contract import (
     validate_athlete_payload,
     validate_batch_payload,
     validate_completion_payload,
+    validate_dot_csv_import_payload,
     validate_session_query,
     validate_session_payload,
 )
+from dot_export import parse_dot_export_csv
 from storage import CaptureStore, StoreConflict, StoreNotFound
 
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 MAX_REQUEST_BYTES = 256 * 1024
+MAX_IMPORT_REQUEST_BYTES = 10 * 1024 * 1024
 logger = logging.getLogger("capture")
+
+SESSION_CSV_FIELDS = (
+    "session_id",
+    "status",
+    "schema_version",
+    "source",
+    "athlete_id",
+    "athlete_name",
+    "created_at",
+    "completed_at",
+    "note",
+    "accepted_sample_count",
+    "expected_sample_count",
+    "acceleration_unit",
+    "gyroscope_unit",
+    "axis_convention",
+    "device_timestamp_unit",
+    "device_timestamp_meaning",
+    "elapsed_ms_meaning",
+    "sensor_name",
+    "firmware_version",
+    "product_code",
+    "capture_method",
+    "app_version",
+    "export_start_time",
+    "packet_counter_gaps_json",
+    "sample_index",
+    "device_timestamp",
+    "elapsed_ms",
+    "acceleration_x",
+    "acceleration_y",
+    "acceleration_z",
+    "gyroscope_x",
+    "gyroscope_y",
+    "gyroscope_z",
+    "packet_metadata_json",
+    "batch_id",
+    "received_at",
+)
+
+
+def _csv_value(value):
+    if value is None:
+        return "null"
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in (
+        "=",
+        "+",
+        "-",
+        "@",
+    ):
+        return "'" + value
+    return value
+
+
+def session_csv(session):
+    semantics = session["measurementSemantics"]
+    metadata = session["metadata"]
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\r\n")
+    writer.writerow(SESSION_CSV_FIELDS)
+    for sample in session["samples"]:
+        writer.writerow(
+            _csv_value(value)
+            for value in (
+                session["sessionId"],
+                session["status"],
+                session["schemaVersion"],
+                session["source"],
+                session["athleteId"],
+                session["athleteName"],
+                session["createdAt"],
+                session["completedAt"],
+                session["note"],
+                session["acceptedSampleCount"],
+                session["expectedSampleCount"],
+                semantics["accelerationUnit"],
+                semantics["gyroscopeUnit"],
+                semantics["axisConvention"],
+                semantics["deviceTimestampUnit"],
+                semantics["deviceTimestampMeaning"],
+                semantics["elapsedMsMeaning"],
+                metadata["sensorName"],
+                metadata["firmwareVersion"],
+                metadata["productCode"],
+                metadata.get("captureMethod"),
+                metadata.get("appVersion"),
+                metadata.get("exportStartTime"),
+                metadata.get("packetCounterGaps"),
+                sample["sampleIndex"],
+                sample["deviceTimestamp"],
+                sample["elapsedMs"],
+                sample["acceleration"]["x"],
+                sample["acceleration"]["y"],
+                sample["acceleration"]["z"],
+                sample["gyroscope"]["x"],
+                sample["gyroscope"]["y"],
+                sample["gyroscope"]["z"],
+                sample["packetMetadata"],
+                sample["batchId"],
+                sample["receivedAt"],
+            )
+        )
+    return "\ufeff" + output.getvalue()
 
 
 class CaptureHTTPServer(ThreadingHTTPServer):
@@ -46,15 +157,25 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self):
+    def _send_csv(self, status, filename, content):
+        body = content.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json(self, max_bytes=MAX_REQUEST_BYTES):
         raw_length = self.headers.get("Content-Length")
         try:
             length = int(raw_length)
         except (TypeError, ValueError) as exc:
             raise ContractError("Content-Length must be a valid integer") from exc
-        if length < 0 or length > MAX_REQUEST_BYTES:
+        if length < 0 or length > max_bytes:
             raise ContractError(
-                f"request body must be no larger than {MAX_REQUEST_BYTES} bytes"
+                f"request body must be no larger than {max_bytes} bytes"
             )
         try:
             body = self.rfile.read(length)
@@ -116,6 +237,22 @@ class CaptureHandler(BaseHTTPRequestHandler):
             return
 
         parts = path.strip("/").split("/")
+        if (
+            len(parts) == 4
+            and parts[:2] == ["api", "sessions"]
+            and parts[3] == "export.csv"
+        ):
+            try:
+                session = self.store.get_session(parts[2])
+                self._send_csv(
+                    200,
+                    f"session-{session['sessionId']}.csv",
+                    session_csv(session),
+                )
+            except (StoreNotFound, StoreConflict, ContractError, sqlite3.Error) as exc:
+                self._handle_store_error(exc)
+            return
+
         if len(parts) == 3 and parts[:2] == ["api", "sessions"]:
             try:
                 self._send_json(200, self.store.get_session(parts[2]))
@@ -161,6 +298,23 @@ class CaptureHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         try:
+            if path == "/api/sessions/import":
+                payload = validate_dot_csv_import_payload(
+                    self._read_json(MAX_IMPORT_REQUEST_BYTES)
+                )
+                parsed = parse_dot_export_csv(payload["csvText"])
+                content_sha256 = hashlib.sha256(
+                    payload["csvText"].encode("utf-8")
+                ).hexdigest()
+                result = self.store.import_dot_csv(
+                    payload["athleteId"],
+                    payload["note"],
+                    parsed,
+                    content_sha256,
+                )
+                self._send_json(200 if result["idempotent"] else 201, result)
+                return
+
             payload = self._read_json()
             if path == "/api/athletes":
                 normalized = validate_athlete_payload(payload)

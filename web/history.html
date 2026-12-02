@@ -17,6 +17,34 @@
         <a class="top-link" href="/">Back to capture</a>
       </header>
 
+      <section class="card" aria-labelledby="history-import-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">IMPORT</p>
+            <h2 id="history-import-title">Import a DOT sensor CSV</h2>
+          </div>
+        </div>
+        <p class="helper">Imports the Movella DOT export format with PacketCounter, SampleTimeFine, Euler, Acc, and Gyr columns. The file's StartTime is used for the session date; unsupported CSV layouts are rejected.</p>
+        <form id="history-import-form" class="history-import-form">
+          <div>
+            <label for="history-import-file">Sensor export CSV</label>
+            <input id="history-import-file" type="file" accept=".csv,text/csv" required>
+          </div>
+          <div>
+            <label for="history-import-athlete">Athlete</label>
+            <select id="history-import-athlete" required>
+              <option value="">Select an athlete</option>
+            </select>
+          </div>
+          <div class="history-import-note">
+            <label for="history-import-note">Note (optional)</label>
+            <textarea id="history-import-note" rows="2" maxlength="1000"></textarea>
+          </div>
+          <button id="history-import-submit" class="button button-primary" type="submit" disabled>Import session</button>
+        </form>
+        <p id="history-import-status" class="status-line" aria-live="polite">Loading athletes...</p>
+      </section>
+
       <section class="card" aria-labelledby="history-filter-title">
         <div class="section-heading">
           <div>
@@ -46,6 +74,101 @@
       </section>
 
       <section id="history-results" class="history-results" aria-label="Matching sessions" aria-live="polite"></section>
+
+      <div id="session-detail-modal" class="modal" hidden role="dialog" aria-labelledby="session-detail-title">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 id="session-detail-title">Session Detail</h2>
+            <button id="session-detail-close" class="modal-close" type="button" aria-label="Close">×</button>
+          </div>
+          <div class="modal-body">
+            <div class="session-detail-info">
+              <div>
+                <label>Session ID</label>
+                <code id="session-detail-id"></code>
+              </div>
+              <div>
+                <label>Athlete</label>
+                <span id="session-detail-athlete"></span>
+              </div>
+              <div>
+                <label>Date</label>
+                <span id="session-detail-date"></span>
+              </div>
+              <div>
+                <label>Samples</label>
+                <span id="session-detail-count"></span>
+              </div>
+              <div>
+                <label>Note</label>
+                <p id="session-detail-note" class="detail-note"></p>
+              </div>
+            </div>
+
+            <div class="session-detail-charts">
+              <div class="chart-section">
+                <div class="chart-heading">
+                  <h3>Acceleration</h3>
+                  <select id="session-detail-accel-axis" class="axis-selector">
+                    <option value="all">All axes</option>
+                    <option value="x">X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                  </select>
+                </div>
+                <canvas id="session-detail-accel-chart" class="signal-canvas" width="600" height="150" aria-label="Acceleration waveform"></canvas>
+                <div class="chart-legend" aria-label="Axis color legend">
+                  <span><i class="axis-swatch axis-x" aria-hidden="true"></i>X</span>
+                  <span><i class="axis-swatch axis-y" aria-hidden="true"></i>Y</span>
+                  <span><i class="axis-swatch axis-z" aria-hidden="true"></i>Z</span>
+                </div>
+                <div class="chart-range">
+                  <div class="chart-range-heading">
+                    <span id="session-detail-accel-range-label">No readings yet</span>
+                  </div>
+                  <div id="session-detail-accel-range-track" class="chart-range-track" aria-label="Acceleration chart visible range">
+                    <div id="session-detail-accel-range-selection" class="chart-range-selection"></div>
+                    <div id="session-detail-accel-range-start" class="chart-range-handle" data-edge="start" role="slider" tabindex="-1" aria-label="Acceleration chart start sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                    <div id="session-detail-accel-range-end" class="chart-range-handle" data-edge="end" role="slider" tabindex="-1" aria-label="Acceleration chart end sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="chart-section">
+                <div class="chart-heading">
+                  <h3>Gyroscope</h3>
+                  <select id="session-detail-gyro-axis" class="axis-selector">
+                    <option value="all">All axes</option>
+                    <option value="x">X</option>
+                    <option value="y">Y</option>
+                    <option value="z">Z</option>
+                  </select>
+                </div>
+                <canvas id="session-detail-gyro-chart" class="signal-canvas" width="600" height="150" aria-label="Gyroscope waveform"></canvas>
+                <div class="chart-legend" aria-label="Axis color legend">
+                  <span><i class="axis-swatch axis-x" aria-hidden="true"></i>X</span>
+                  <span><i class="axis-swatch axis-y" aria-hidden="true"></i>Y</span>
+                  <span><i class="axis-swatch axis-z" aria-hidden="true"></i>Z</span>
+                </div>
+                <div class="chart-range">
+                  <div class="chart-range-heading">
+                    <span id="session-detail-gyro-range-label">No readings yet</span>
+                  </div>
+                  <div id="session-detail-gyro-range-track" class="chart-range-track" aria-label="Gyroscope chart visible range">
+                    <div id="session-detail-gyro-range-selection" class="chart-range-selection"></div>
+                    <div id="session-detail-gyro-range-start" class="chart-range-handle" data-edge="start" role="slider" tabindex="-1" aria-label="Gyroscope chart start sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                    <div id="session-detail-gyro-range-end" class="chart-range-handle" data-edge="end" role="slider" tabindex="-1" aria-label="Gyroscope chart end sample" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button id="session-detail-export" class="button button-primary" type="button">Export CSV</button>
+            <button id="session-detail-close-btn" class="button button-secondary" type="button">Close</button>
+          </div>
+        </div>
+      </div>
 
       <footer>
         <a href="/">DOT Capture</a>
