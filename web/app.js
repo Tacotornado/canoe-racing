@@ -19,8 +19,8 @@ const DOT = {
   measurementService: "15172000-4947-11e9-8646-d663bd873d93",
   control: "15172001-4947-11e9-8646-d663bd873d93",
   mediumPayload: "15172003-4947-11e9-8646-d663bd873d93",
-  batteryService: 0x180f,
-  battery: 0x2a19,
+  batteryService: "00003000-0000-1000-8000-00805f9b34fb",  // Xsens DOT custom Battery Service
+  battery: "00003001-0000-1000-8000-00805f9b34fb",         // Xsens DOT custom Battery Characteristic (2 bytes: level + charging)
   rateQuantitiesMode: 21,
 };
 
@@ -1130,16 +1130,22 @@ async function connectSensor() {
     
     try {
       const batteryService = await server.getPrimaryService(DOT.batteryService);
+      console.log("Battery service found:", batteryService);
       state.batteryCharacteristic = await batteryService.getCharacteristic(DOT.battery);
-      console.log("Battery service found, reading battery level");
+      console.log("Battery characteristic found:", state.batteryCharacteristic);
+      console.log("Reading battery level...");
       await updateBatteryLevel();
       state.batteryCharacteristic.addEventListener("characteristicvaluechanged", () => {
         console.log("Battery level changed, updating");
         updateBatteryLevel();
       });
+      console.log("Starting battery notifications...");
       await state.batteryCharacteristic.startNotifications();
+      console.log("Battery notifications started");
     } catch (batteryError) {
       console.log("Battery service not available:", batteryError.message);
+      console.log("Battery error details:", batteryError);
+      elements.batteryDisplay.textContent = "?";
     }
     
     try {
@@ -1220,14 +1226,23 @@ async function writeMeasurementControl(action) {
 }
 
 async function updateBatteryLevel() {
-  if (!state.batteryCharacteristic) return;
+  console.log("updateBatteryLevel called, characteristic:", state.batteryCharacteristic);
+  if (!state.batteryCharacteristic) {
+    console.log("Battery characteristic not available");
+    return;
+  }
   try {
+    console.log("Reading battery value...");
     const value = await state.batteryCharacteristic.readValue();
-    const batteryPercent = value.getUint8(0);
+    console.log("Battery value raw:", value);
+    console.log("Battery value bytes:", Array.from(value));
+    const batteryPercent = value.getUint8(0);  // Byte 0: Battery level (0-100%)
     console.log(`Battery: ${batteryPercent}%`);
     elements.batteryDisplay.textContent = `${batteryPercent}%`;
+    console.log("Battery display updated to:", elements.batteryDisplay.textContent);
   } catch (error) {
     console.warn("Could not read battery level:", error.message);
+    console.warn("Full error:", error);
     elements.batteryDisplay.textContent = "?";
   }
 }
