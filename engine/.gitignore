@@ -1,0 +1,28 @@
+# CMake build directory
+build/
+cmake-build-debug/
+cmake-build-release/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Compiler output
+*.o
+*.a
+*.so
+*.dll
+*.dylib
+*.exe
+
+# CMake cache
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+
+# macOS
+.DS_Store
