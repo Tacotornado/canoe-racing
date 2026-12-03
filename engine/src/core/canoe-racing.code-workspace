@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../dragon-boat/webapp/engine"
+		}
+	],
+	"settings": {}
+}

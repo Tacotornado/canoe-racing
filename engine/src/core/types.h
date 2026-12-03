@@ -24,6 +24,9 @@ namespace engine::core {
  */
 struct SamplePacket {
   /// Milliseconds since recording started (session-relative)
+  int acc_sanity_thresh = 200; // Maximum plausible acceleration in m/s²
+  int gyr_sanity_thresh = 2000; // Maximum plausible gyroscope in degrees/sec
+
   uint64_t timestamp_ms;
   
   /// Monotonically increasing sample counter (0, 1, 2, ...)
@@ -48,8 +51,8 @@ struct SamplePacket {
     // Xsens DOT typical ranges (conservative bounds for validation)
     // Acceleration: ±200 m/s² (±20g)
     // Gyroscope: ±2000 degrees/sec
-    return std::abs(acc_x) < 200 && std::abs(acc_y) < 200 && std::abs(acc_z) < 200 &&
-           std::abs(gyr_x) < 2000 && std::abs(gyr_y) < 2000 && std::abs(gyr_z) < 2000;
+    return std::abs(acc_x) < acc_sanity_thresh && std::abs(acc_y) < acc_sanity_thresh && std::abs(acc_z) < acc_sanity_thresh &&
+           std::abs(gyr_x) < gyr_sanity_thresh && std::abs(gyr_y) < gyr_sanity_thresh && std::abs(gyr_z) < gyr_sanity_thresh;
   }
 };
 
